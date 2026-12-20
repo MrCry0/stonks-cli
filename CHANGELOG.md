@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Price, exchange and currency lookups now read `yf.Ticker.info` instead of
+  `yf.Ticker.fast_info`, which yfinance 1.9.0 deprecates with a
+  `DeprecationWarning`. `stonks doctor` still reports an unknown equity
+  symbol as a failure.
+
 ## [0.7.0] - 2026-10-29
 
 ### Added

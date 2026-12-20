@@ -54,14 +54,17 @@ def _fail(label: str, detail: str = "") -> None:
 # ---------------------------------------------------------------------------
 
 
-def _yf_last_price(fast_info: object) -> float:
-    """Return the best available price from a yfinance Ticker.fast_info object.
+def _yf_last_price(info: object) -> float:
+    """Return the best available price from a yfinance Ticker.info dict.
 
-    Prefers ``last_price``; falls back to ``regular_market_previous_close``
-    when ``last_price`` is ``None``; returns ``0.0`` when both are unavailable.
+    Prefers ``regularMarketPrice``; falls back to
+    ``regularMarketPreviousClose`` when the price is missing; returns ``0.0``
+    when both are unavailable.
     """
-    lp = getattr(fast_info, "last_price", None)
-    pc = getattr(fast_info, "regular_market_previous_close", None)
+    if not isinstance(info, dict):
+        return 0.0
+    lp = info.get("regularMarketPrice")
+    pc = info.get("regularMarketPreviousClose")
     return float(lp if lp is not None else (pc if pc is not None else 0))
 
 
@@ -134,16 +137,19 @@ def check_symbols(items: list[Position | WatchlistItem]) -> bool:
     click.echo("\nSymbol validation")
     all_ok = True
 
-    # --- Equity symbols via yfinance fast_info (parallel) ---
+    # --- Equity symbols via yfinance info (parallel) ---
     def _probe_equity(sym: str) -> tuple[str, float | None, str | None]:
         """Return (symbol, price, error_msg)."""
         if yf is None:
             return sym, None, "yfinance not installed"
         try:
-            price = _yf_last_price(yf.Ticker(sym).fast_info)
-            return sym, price, None
-        except (OSError, RuntimeError, TypeError, ValueError, KeyError) as exc:
+            info = yf.Ticker(sym).info
+        except Exception as exc:  # noqa: BLE001
             return sym, None, str(exc)
+        # An unknown symbol yields an info dict without a quote type.
+        if not isinstance(info, dict) or not info.get("quoteType"):
+            return sym, None, "no quote data -- symbol not found"
+        return sym, _yf_last_price(info), None
 
     results: dict[str, tuple[float | None, str | None]] = {}
     if equity_symbols:
@@ -206,7 +212,7 @@ def check_yfinance() -> bool:
         _fail("yfinance not installed", "run: pip install yfinance")
         return False
     try:
-        price = _yf_last_price(yf.Ticker("AAPL").fast_info)
+        price = _yf_last_price(yf.Ticker("AAPL").info)
         if price > 0:
             _ok("Reachable", f"AAPL last price: {price:.2f}")
             return True
@@ -300,7 +306,7 @@ def check_forex() -> bool:
         _fail("yfinance not installed", "run: pip install yfinance")
         return False
     try:
-        rate = _yf_last_price(yf.Ticker("EURUSD=X").fast_info)
+        rate = _yf_last_price(yf.Ticker("EURUSD=X").info)
         if rate > 0:
             _ok("EUR/USD reachable", f"rate: {rate:.4f}")
             return True

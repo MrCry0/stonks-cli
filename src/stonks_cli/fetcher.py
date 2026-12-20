@@ -197,17 +197,18 @@ class PriceFetcher:
     def fetch_price_single(self, symbol: str) -> float | None:
         """Return the most recent price for *symbol* using an individual lookup.
 
-        Uses ``yf.Ticker.fast_info`` so it is not affected by the DataFrame
+        Uses ``yf.Ticker.info`` so it is not affected by the DataFrame
         alignment issues that can occur when batch-downloading tickers from
         multiple exchanges.  Returns ``None`` when no price is available.
         """
         try:
-            price = yf.Ticker(symbol.upper()).fast_info.last_price
+            info = yf.Ticker(symbol.upper()).info
+            price = info.get("regularMarketPrice") if isinstance(info, dict) else None
             if price is None or (isinstance(price, float) and math.isnan(price)):
                 return None
             return float(price)
-        except (TypeError, ValueError, KeyError, AttributeError) as exc:
-            logger.debug("Cannot read fast_info price for %s: %s", symbol, exc)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Cannot read info price for %s: %s", symbol, exc)
             return None
 
     def _extract_latest_with_session(
@@ -312,7 +313,7 @@ class PriceFetcher:
         Applies a 3-tier yfinance fallback strategy:
         1. Extended-hours batch (``prepost=True``, 1-minute bars)
         2. Regular daily batch for symbols still missing after tier 1
-        3. Individual ``fast_info`` lookup for any remaining symbols
+        3. Individual ``info`` lookup for any remaining symbols
 
         Args:
             symbols: List of ticker symbols (e.g. ['AAPL', 'NVDA']).
@@ -335,7 +336,7 @@ class PriceFetcher:
         if missing:
             result.update(self.fetch_daily_prices_with_session(missing))
 
-        # Tier 3: individual fast_info for any still-missing symbols.
+        # Tier 3: individual info lookup for any still-missing symbols.
         still_missing = [s for s in symbols if s.upper() not in result]
         for sym in still_missing:
             single = self.fetch_price_single(sym)
@@ -347,7 +348,7 @@ class PriceFetcher:
     def fetch_quote_info(self, symbols: list[str]) -> dict[str, QuoteInfo]:
         """Return the yfinance exchange code and quote currency per equity symbol.
 
-        Both come from the same ``fast_info`` lookup, so this costs no more
+        Both come from the same ``info`` lookup, so this costs no more
         than fetching the exchange code alone.  The quote currency is what
         Yahoo prices the ticker in (``"USD"``, ``"EUR"``, or a minor unit
         such as ``"GBp"`` for LSE pence quotes).
@@ -373,14 +374,16 @@ class PriceFetcher:
 
         def _get(sym: str) -> tuple[str, QuoteInfo | None]:
             try:
-                fast_info = yf.Ticker(sym).fast_info
-                exchange = fast_info.exchange
-                currency = fast_info.currency
+                info = yf.Ticker(sym).info
+                if not isinstance(info, dict):
+                    info = {}
+                exchange = info.get("exchange")
+                currency = info.get("currency")
             except Exception as exc:  # noqa: BLE001
                 logger.debug("Cannot fetch quote info for %s: %s", sym, exc)
                 return sym, None
-            # fast_info returns None for unknown fields; guard against
-            # non-string values from odd tickers as well.
+            # info omits unknown fields; guard against non-string values
+            # from odd tickers as well.
             return sym, QuoteInfo(
                 exchange=exchange if isinstance(exchange, str) else None,
                 currency=currency if isinstance(currency, str) else None,

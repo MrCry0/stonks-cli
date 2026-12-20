@@ -570,7 +570,7 @@ with code `0` when everything passes and code `1` if any hard check fails.
 | stonks-cli version | Installed version vs. latest PyPI release                                           |
 | exchange-calendars | NYSE calendar loads and today's session is readable                                 |
 | Portfolio file     | File exists and parses without errors; reports position/cash/watchlist counts       |
-| yfinance           | Fetches AAPL `fast_info` as a live connectivity probe                               |
+| yfinance           | Fetches AAPL `info` as a live connectivity probe                                    |
 | CoinGecko          | Hits `/ping`; warns if `COINGECKO_DEMO_API_KEY` is unset                            |
 | Forex rates        | Fetches a live EUR/USD rate via yfinance                                            |
 | Symbol validation  | Probes each ticker in the portfolio; equity in parallel, crypto via CoinGecko batch |

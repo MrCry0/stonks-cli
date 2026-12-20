@@ -470,12 +470,28 @@ class TestFetchForexRates:
         assert "USDGBP=X" in tickers
 
 
+class _InfoTicker:
+    """Stand-in for yf.Ticker that only serves ``info``.
+
+    ``fast_info`` is deprecated in yfinance, so touching it fails the test.
+    """
+
+    def __init__(self, info: dict) -> None:
+        self.info = info
+
+    @property
+    def fast_info(self):
+        raise AssertionError("yf.Ticker.fast_info is deprecated")
+
+
 def _make_ticker(exchange_code: str | None, currency: str | None = "USD"):
-    """Return a mock yf.Ticker whose fast_info has the given exchange/currency."""
-    ticker = MagicMock()
-    ticker.fast_info.exchange = exchange_code
-    ticker.fast_info.currency = currency
-    return ticker
+    """Return a fake yf.Ticker whose info has the given exchange/currency."""
+    info = {}
+    if exchange_code is not None:
+        info["exchange"] = exchange_code
+    if currency is not None:
+        info["currency"] = currency
+    return _InfoTicker(info)
 
 
 class TestFetchQuoteInfo:
@@ -1065,18 +1081,18 @@ class TestCurrentSession:
 class TestFetchPriceSingle:
     def test_returns_price_on_success(self, fetcher: PriceFetcher):
         with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
-            mock_ticker.return_value.fast_info.last_price = 175.5
+            mock_ticker.return_value = _InfoTicker({"regularMarketPrice": 175.5})
             assert fetcher.fetch_price_single("AAPL") == pytest.approx(175.5)
             mock_ticker.assert_called_once_with("AAPL")
 
     def test_returns_none_for_nan_price(self, fetcher: PriceFetcher):
         with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
-            mock_ticker.return_value.fast_info.last_price = float("nan")
+            mock_ticker.return_value = _InfoTicker({"regularMarketPrice": float("nan")})
             assert fetcher.fetch_price_single("AAPL") is None
 
     def test_returns_none_for_none_price(self, fetcher: PriceFetcher):
         with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
-            mock_ticker.return_value.fast_info.last_price = None
+            mock_ticker.return_value = _InfoTicker({"regularMarketPrice": None})
             assert fetcher.fetch_price_single("AAPL") is None
 
     def test_returns_none_on_key_error(self, fetcher: PriceFetcher):
@@ -1089,9 +1105,19 @@ class TestFetchPriceSingle:
         with patch("stonks_cli.fetcher.yf.Ticker", side_effect=TypeError("NoneType")):
             assert fetcher.fetch_price_single("AAPL") is None
 
+    def test_returns_none_when_price_missing(self, fetcher: PriceFetcher):
+        # yfinance returns an info dict without a price for unknown symbols.
+        with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
+            mock_ticker.return_value = _InfoTicker({"trailingPegRatio": None})
+            assert fetcher.fetch_price_single("NOTAREAL") is None
+
+    def test_returns_none_on_unexpected_error(self, fetcher: PriceFetcher):
+        with patch("stonks_cli.fetcher.yf.Ticker", side_effect=RuntimeError("rate")):
+            assert fetcher.fetch_price_single("AAPL") is None
+
     def test_uppercases_symbol(self, fetcher: PriceFetcher):
         with patch("stonks_cli.fetcher.yf.Ticker") as mock_ticker:
-            mock_ticker.return_value.fast_info.last_price = 100.0
+            mock_ticker.return_value = _InfoTicker({"regularMarketPrice": 100.0})
             fetcher.fetch_price_single("aapl")
             mock_ticker.assert_called_once_with("AAPL")
 
